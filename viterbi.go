@@ -36,6 +36,7 @@ type EmissionHash struct {
 
 type Viterbi struct {
 	states                  []State
+	layers                  [][]State
 	observations            []Observation
 	startProbabilities      map[State]float64
 	emissionProbabilities   map[EmissionHash]float64
@@ -60,8 +61,23 @@ func New() *Viterbi {
 	}
 }
 
+// AddState adds a state to the flat state set. All states are considered at
+// every observation - classical HMM formulation, where the state space is
+// shared across time. Inner loops of EvalPath iterate the full state set.
 func (v *Viterbi) AddState(s State) {
 	v.states = append(v.states, s)
+}
+
+// AddLayer adds the set of states valid at one observation timestep. Call
+// once per observation, in the same order as AddObservation. Use this for a
+// sparse trellis, which is when the set of valid states differs between
+// timesteps: inner loops of EvalPath then iterate only the states of the
+// current and previous layer, so the per-step cost is O(|S_t|*|S_{t-1}|)
+// instead of O(|S|^2), where |S| is the union of all layers.
+//
+// AddState and AddLayer must not be mixed on the same instance.
+func (v *Viterbi) AddLayer(states []State) {
+	v.layers = append(v.layers, states)
 }
 
 func (v *Viterbi) AddObservation(obs Observation) {
@@ -90,8 +106,12 @@ func (v Viterbi) EvalPath() (ViterbiPath, error) {
 	if len(v.observations) == 0 {
 		return ViterbiPath{}, ErrNoObservations
 	}
-	if len(v.states) == 0 {
+	hasLayers := len(v.layers) > 0
+	if !hasLayers && len(v.states) == 0 {
 		return ViterbiPath{}, ErrNoStates
+	}
+	if hasLayers && len(v.layers) != len(v.observations) {
+		return ViterbiPath{}, fmt.Errorf("viterbi: number of layers (%d) must equal number of observations (%d)", len(v.layers), len(v.observations))
 	}
 
 	var (
@@ -106,8 +126,12 @@ func (v Viterbi) EvalPath() (ViterbiPath, error) {
 
 	// Count valid initial states
 	validInitStates := 0
-	for s := range v.states {
-		st := v.states[s]
+	initStates := v.states
+	if hasLayers {
+		initStates = v.layers[0]
+	}
+	for s := range initStates {
+		st := initStates[s]
 		startProb, hasStart := v.startProbabilities[st]
 		if !hasStart {
 			continue
@@ -136,8 +160,14 @@ func (v Viterbi) EvalPath() (ViterbiPath, error) {
 
 	for t := 1; t < len(v.observations); t++ {
 		V[t] = make(map[State]ViterbiVal)
-		for s1 := range v.states {
-			s := v.states[s1]
+		currStates := v.states
+		prevStates := v.states
+		if hasLayers {
+			currStates = v.layers[t]
+			prevStates = v.layers[t-1]
+		}
+		for s1 := range currStates {
+			s := currStates[s1]
 			emissionProb, hasEmission := v.emissionProbabilities[EmissionHash{s, v.observations[t]}]
 			if !hasEmission {
 				// No emission for current state of current observation
@@ -151,8 +181,8 @@ func (v Viterbi) EvalPath() (ViterbiPath, error) {
 			maxTransitionProbability := 0.0
 			var tmpState State
 			foundValidTransition := false
-			for s2 := range v.states {
-				r := v.states[s2]
+			for s2 := range prevStates {
+				r := prevStates[s2]
 				vTransition, ok := v.transitionProbabilities[TransitionHash{r, s}]
 				if !ok {
 					// No transition between states
@@ -236,8 +266,12 @@ func (v Viterbi) EvalPathLogProbabilities() (ViterbiPath, error) {
 	if len(v.observations) == 0 {
 		return ViterbiPath{}, ErrNoObservations
 	}
-	if len(v.states) == 0 {
+	hasLayers := len(v.layers) > 0
+	if !hasLayers && len(v.states) == 0 {
 		return ViterbiPath{}, ErrNoStates
+	}
+	if hasLayers && len(v.layers) != len(v.observations) {
+		return ViterbiPath{}, fmt.Errorf("viterbi: number of layers (%d) must equal number of observations (%d)", len(v.layers), len(v.observations))
 	}
 
 	var (
@@ -252,8 +286,12 @@ func (v Viterbi) EvalPathLogProbabilities() (ViterbiPath, error) {
 
 	// Count valid initial states
 	validInitStates := 0
-	for s := range v.states {
-		st := v.states[s]
+	initStates := v.states
+	if hasLayers {
+		initStates = v.layers[0]
+	}
+	for s := range initStates {
+		st := initStates[s]
 		startProb, hasStart := v.startProbabilities[st]
 		if !hasStart {
 			continue
@@ -281,8 +319,14 @@ func (v Viterbi) EvalPathLogProbabilities() (ViterbiPath, error) {
 
 	for t := 1; t < len(v.observations); t++ {
 		V[t] = make(map[State]ViterbiVal)
-		for s1 := range v.states {
-			s := v.states[s1]
+		currStates := v.states
+		prevStates := v.states
+		if hasLayers {
+			currStates = v.layers[t]
+			prevStates = v.layers[t-1]
+		}
+		for s1 := range currStates {
+			s := currStates[s1]
 			emissionProb, hasEmission := v.emissionProbabilities[EmissionHash{s, v.observations[t]}]
 			if !hasEmission {
 				// No emission for current state of current observation
@@ -296,8 +340,8 @@ func (v Viterbi) EvalPathLogProbabilities() (ViterbiPath, error) {
 			maxTransitionProbability := math.Inf(-1)
 			var tmpState State
 			foundValidTransition := false
-			for s2 := range v.states {
-				r := v.states[s2]
+			for s2 := range prevStates {
+				r := prevStates[s2]
 				vTransition, ok := v.transitionProbabilities[TransitionHash{r, s}]
 				if !ok {
 					// No transition between states
