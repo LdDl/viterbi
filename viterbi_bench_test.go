@@ -14,9 +14,9 @@ import (
 //
 // Two Viterbi instances are returned with identical probabilities:
 //   - flat:    populated via AddState. EvalPath iterates the full union of
-//              states (L*K) in both outer and inner loops -> O(L*(L*K)^2).
+//     states (L*K) in both outer and inner loops -> O(L*(L*K)^2).
 //   - layered: populated via AddLayer. EvalPath iterates only the K states
-//              of the current and previous layer per step -> O(L*K^2).
+//     of the current and previous layer per step -> O(L*K^2).
 //
 // The flat/layered runtime ratio is therefore expected to scale like L^2.
 func benchBuildHMM(numLayers, K int, seed int64) (flat *Viterbi, layered *Viterbi) {

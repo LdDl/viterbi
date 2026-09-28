@@ -8,16 +8,17 @@ import (
 
 // Common errors returned by Viterbi algorithm
 var (
-	ErrNoObservations    = errors.New("viterbi: no observations provided")
-	ErrNoStates          = errors.New("viterbi: no states provided")
-	ErrNoStartProbs      = errors.New("viterbi: no start probabilities defined")
-	ErrNoValidInitStates = errors.New("viterbi: no valid initial states (check start and emission probabilities)")
-	ErrPathBroken        = errors.New("viterbi: path broken - no valid states at observation")
-	ErrNoValidPath       = errors.New("viterbi: no valid path found")
+	ErrNoObservations     = errors.New("viterbi: no observations provided")
+	ErrNoStates           = errors.New("viterbi: no states provided")
+	ErrNoStartProbs       = errors.New("viterbi: no start probabilities defined")
+	ErrNoValidInitStates  = errors.New("viterbi: no valid initial states (check start and emission probabilities)")
+	ErrPathBroken         = errors.New("viterbi: path broken - no valid states at observation")
+	ErrNoValidPath        = errors.New("viterbi: no valid path found")
 	ErrInvalidProbability = errors.New("viterbi: invalid probability value")
 )
 
 type State interface {
+	// IDs must be stable and unique across distinct states for deterministic ties.
 	ID() int
 }
 type Observation interface {
@@ -198,7 +199,9 @@ func (v Viterbi) EvalPath() (ViterbiPath, error) {
 					continue
 				}
 				transitionProbability := vTransition * stateProb.prob
-				if !foundValidTransition || transitionProbability > maxTransitionProbability {
+				// Resolve equal prefix scores by the predecessor's stable ID.
+				if !foundValidTransition || transitionProbability > maxTransitionProbability ||
+					transitionProbability == maxTransitionProbability && r.ID() < tmpState.ID() {
 					maxTransitionProbability = transitionProbability
 					tmpState = r
 					foundValidTransition = true
@@ -224,27 +227,21 @@ func (v Viterbi) EvalPath() (ViterbiPath, error) {
 		return ViterbiPath{}, ErrNoValidPath
 	}
 
-	for _, value := range V[len(V)-1] {
-		if value.prob > maxPr {
-			maxPr = value.prob
-		}
-	}
-
-	opt := []State{}
 	var previous State
 	foundFinalState := false
 	for st, value := range V[len(V)-1] {
-		if value.prob == maxPr {
-			opt = append(opt, st)
+		// Apply the same tie rule at the terminal layer, independent of map order.
+		if value.prob > maxPr || value.prob == maxPr && (!foundFinalState || st.ID() < previous.ID()) {
+			maxPr = value.prob
 			previous = st
 			foundFinalState = true
-			break
 		}
 	}
 
 	if !foundFinalState {
 		return ViterbiPath{}, ErrNoValidPath
 	}
+	opt := []State{previous}
 
 	// Backtrack to find the path (safe - we know all states exist)
 	for t := len(V) - 2; t >= 0; t-- {
@@ -357,7 +354,9 @@ func (v Viterbi) EvalPathLogProbabilities() (ViterbiPath, error) {
 					continue
 				}
 				transitionProbability := vTransition + stateProb.prob
-				if !foundValidTransition || transitionProbability > maxTransitionProbability {
+				// Resolve equal prefix scores by the predecessor's stable ID.
+				if !foundValidTransition || transitionProbability > maxTransitionProbability ||
+					transitionProbability == maxTransitionProbability && r.ID() < tmpState.ID() {
 					maxTransitionProbability = transitionProbability
 					tmpState = r
 					foundValidTransition = true
@@ -383,27 +382,21 @@ func (v Viterbi) EvalPathLogProbabilities() (ViterbiPath, error) {
 		return ViterbiPath{}, ErrNoValidPath
 	}
 
-	for _, value := range V[len(V)-1] {
-		if value.prob > maxPr {
-			maxPr = value.prob
-		}
-	}
-
-	opt := []State{}
 	var previous State
 	foundFinalState := false
 	for st, value := range V[len(V)-1] {
-		if value.prob == maxPr {
-			opt = append(opt, st)
+		// Apply the same tie rule at the terminal layer, independent of map order.
+		if value.prob > maxPr || value.prob == maxPr && (!foundFinalState || st.ID() < previous.ID()) {
+			maxPr = value.prob
 			previous = st
 			foundFinalState = true
-			break
 		}
 	}
 
 	if !foundFinalState {
 		return ViterbiPath{}, ErrNoValidPath
 	}
+	opt := []State{previous}
 
 	// Backtrack to find the path (safe - we know all states exist)
 	for t := len(V) - 2; t >= 0; t-- {
