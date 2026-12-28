@@ -241,12 +241,13 @@ func (v Viterbi) EvalPath() (ViterbiPath, error) {
 	if !foundFinalState {
 		return ViterbiPath{}, ErrNoValidPath
 	}
-	opt := []State{previous}
+	opt := make([]State, len(V))
+	opt[len(opt)-1] = previous
 
-	// Backtrack to find the path (safe - we know all states exist)
+	// Backtrack to find the path
 	for t := len(V) - 2; t >= 0; t-- {
 		if val, ok := V[t+1][previous]; ok {
-			opt = append([]State{val.prev}, opt...)
+			opt[t] = val.prev
 			previous = val.prev
 		} else {
 			// This should not happen if algorithm is correct, but safety check
@@ -396,12 +397,13 @@ func (v Viterbi) EvalPathLogProbabilities() (ViterbiPath, error) {
 	if !foundFinalState {
 		return ViterbiPath{}, ErrNoValidPath
 	}
-	opt := []State{previous}
+	opt := make([]State, len(V))
+	opt[len(opt)-1] = previous
 
-	// Backtrack to find the path (safe - we know all states exist)
+	// Backtrack to find the path
 	for t := len(V) - 2; t >= 0; t-- {
 		if val, ok := V[t+1][previous]; ok {
-			opt = append([]State{val.prev}, opt...)
+			opt[t] = val.prev
 			previous = val.prev
 		} else {
 			// This should not happen if algorithm is correct, but safety check
